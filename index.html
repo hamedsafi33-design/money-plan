@@ -122,6 +122,17 @@ main.anim>*{animation:fade .35s ease both}
 .tile .ctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
 .tile label{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px}
 .tile .money input{width:100px}
+.calc{position:sticky;top:10px;z-index:6;padding:14px 16px;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(12px)}
+.eq{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap}
+.term{flex:1;min-width:92px;background:var(--field);border:1px solid var(--line);border-radius:14px;padding:8px 12px}
+.term span{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);white-space:nowrap}
+.term b{display:block;font-size:19px;letter-spacing:-.3px}
+.eq>i{font-style:normal;font-weight:700;color:var(--muted);font-size:18px;align-self:center}
+.term.res{border:0;background:var(--brand-soft);color:var(--brand-ink)}
+.term.res.zero{background:var(--ok-soft);color:var(--ok-ink)}
+.term.res.bad{background:var(--warn-soft);color:var(--warn)}
+.term.res span{color:inherit;opacity:.85}
+.calcnote{font-size:13px;color:var(--muted);margin-top:9px}
 .empty{color:var(--muted);text-align:center;padding:18px 0}
 .steps{margin:8px 0 0;padding-left:20px}.steps li{margin:6px 0}
 .trend{display:flex;gap:10px;align-items:flex-end;height:150px;padding-top:8px}
@@ -146,6 +157,7 @@ footer{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;color:var(--mu
   .topbar h1{font-size:20px}
   .grid4{grid-template-columns:1fr 1fr}.two{grid-template-columns:1fr}
   .hero{padding:20px}.hero .big{font-size:38px}
+  .calc{top:6px;padding:10px}.eq{gap:5px}.eq>i{display:none}.term{min-width:76px;padding:6px 9px}.term b{font-size:16px}.calcnote{display:none}
   .row{grid-template-columns:40px 1fr auto}
   .inc{grid-template-columns:40px 1fr auto}
   .row .prog,.row .acts,.inc .x{grid-column:1/-1}
@@ -394,6 +406,18 @@ function overview(){
   </div>`;
 }
 
+/* Live calculator: income minus each group of planned spending. `ov` is a value still being typed. */
+function calcHTML(m,ov){
+  const inc=r2(m.incomes.reduce((a,i)=>a+(ov&&ov.a==='incAmt'&&ov.id===i.id?ov.v:i.amount)*FREQ[i.freq][1],0));
+  const grp=g=>r2(m.cats.filter(c=>c.group===g).reduce((a,c)=>a+(ov&&ov.a==='catAmt'&&ov.id===c.id?ov.v:c.planned),0));
+  const n=grp('need'),w=grp('want'),s=grp('save'),left=r2(inc-n-w-s),sp=spent(m);
+  const term=(l,v,c)=>`<div class="term"><span>${c?`<span class="dot" style="background:${c}"></span>`:''}${l}</span><b>${fmt(v)}</b></div>`;
+  const note=left>0?`${fmt(left)} of your income has no job yet — add it to a category, savings or your wish fund.`
+    :left<0?`You're planning ${fmt(-left)} more than you earn. Lower something until this reaches zero.`:'Every dollar has a job. Nice work! ✨';
+  return `<div class="eq">${term('Income',inc)}<i>−</i>${term('Needs',n,'var(--need)')}<i>−</i>${term('Wants',w,'var(--want)')}<i>−</i>${term('Savings',s,'var(--save)')}<i>=</i>
+    <div class="term res ${left<0?'bad':left===0?'zero':''}"><span>${left<0?'Over by':'Left over'}</span><b>${fmt(Math.abs(left))}</b></div></div>
+    <div class="calcnote">${note} · Actually spent so far: <b>${fmt(sp)}</b>, leaving <b>${fmt(inc-sp)}</b> in hand.</div>`;
+}
 function budget(){
   const m=month();
   const incRows=m.incomes.map((i,n)=>`<div class="row inc ${n?'':'first'}">${ico('💵','var(--save)')}
@@ -415,7 +439,7 @@ function budget(){
     return `<div class="card"><div class="ghead"><div><h2><span class="dot" style="background:${G.color}"></span>${G.label}</h2><p class="sub" style="margin:0">${G.hint}</p></div><b>${fmt(planned(m,g))}</b></div>
       ${rows||'<div class="empty">Nothing here yet.</div>'}
       <form class="addrow" data-form="addCat" data-id="${g}"><input type="text" name="name" placeholder="Add a category…" required><span class="money"><input type="number" name="amt" min="0" step="0.01" placeholder="0"></span><button class="btn ghost">Add</button></form></div>`}).join('');
-  return `${unassignedBanner(m)}
+  return `<div class="card calc" id="calc">${calcHTML(m)}</div>
   <div class="card"><div class="ghead"><div><h2>Income</h2><p class="sub" style="margin:0">Enter your take-home pay — the amount that actually hits your bank account.</p></div><b>${fmt(income(m))}/mo</b></div>
     ${incRows}<div class="addrow"><button class="btn ghost" data-act="incAdd">+ Add income</button></div></div>
   <div class="banner info" style="font-weight:400"><span><b>How adjusting works:</b> change any amount and the month rebalances itself. Extra money comes from unassigned dollars first, then from 🔓 flexible categories. 🔒 Locked categories are never touched. Every change has an Undo.</span></div>
@@ -584,6 +608,8 @@ document.addEventListener('change',e=>{
   else if(a==='debtApr'){x.apr=num;commit()}
 });
 document.addEventListener('input',e=>{
+  const t=e.target,calc=document.getElementById('calc');
+  if(calc&&(t.dataset.act==='catAmt'||t.dataset.act==='incAmt')){calc.innerHTML=calcHTML(month(),{a:t.dataset.act,id:t.dataset.id,v:Math.max(0,+t.value||0)});return}
   if(e.target.id!=='txq')return;const q=e.target.value.toLowerCase();
   document.querySelectorAll('#txlist li').forEach(li=>li.style.display=li.textContent.toLowerCase().includes(q)?'':'none');
 });
